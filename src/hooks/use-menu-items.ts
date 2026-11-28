@@ -9,6 +9,9 @@ import {
   addMenuItem,
   updateMenuItem,
   deleteMenuItem,
+  getArchivedMenuItems,
+  setMenuItemsArchived,
+  type SetMenuItemsArchivedRequest,
   reorderMenuItems,
   type ReorderMenuRequest,
 } from "@/lib/api/admin";
@@ -86,6 +89,32 @@ export function useDeleteMenuItem() {
 
   return useMutation({
     mutationFn: (id: number) => deleteMenuItem(token, id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["menuItems"] });
+    },
+  });
+}
+
+export function useArchivedMenuItems(tenantId?: number, enabled = true) {
+  const { data: session } = useSession();
+  const token = session?.accessToken ?? "";
+
+  return useQuery({
+    queryKey: ["menuItems", "archived", tenantId ?? null],
+    queryFn: () => getArchivedMenuItems(token, tenantId),
+    enabled: !!token && enabled,
+  });
+}
+
+// Arxivə göndər / arxivdən qaytar. ["menuItems"] prefiksi aktiv və arxiv siyahısını birlikdə yeniləyir.
+export function useSetMenuItemsArchived() {
+  const { data: session } = useSession();
+  const queryClient = useQueryClient();
+  const token = session?.accessToken ?? "";
+
+  return useMutation({
+    mutationFn: (body: SetMenuItemsArchivedRequest) =>
+      setMenuItemsArchived(token, body),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["menuItems"] });
     },

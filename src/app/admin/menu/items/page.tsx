@@ -8,6 +8,8 @@ import {
   useDeleteMenuItem,
   useReorderMenuItems,
   useUpdateMenuItemInline,
+  useArchivedMenuItems,
+  useSetMenuItemsArchived,
 } from "@/hooks/use-menu-items";
 import { useCategories } from "@/hooks/use-categories";
 import { useSession } from "next-auth/react";
@@ -39,7 +41,16 @@ import {
   scopeToBranchId,
 } from "@/contexts/BranchScopeContext";
 import { getMediaUrl } from "@/lib/api/client";
-import { FiEdit2, FiPlus, FiTrash2, FiCheck, FiX, FiLoader } from "react-icons/fi";
+import {
+  FiEdit2,
+  FiPlus,
+  FiTrash2,
+  FiCheck,
+  FiX,
+  FiLoader,
+  FiArchive,
+  FiRotateCcw,
+} from "react-icons/fi";
 import { GripVertical } from "lucide-react";
 import {
   DndContext,
@@ -92,6 +103,9 @@ function SortableRow({
   draggable,
   selected,
   onToggleSelect,
+  archived,
+  onSetArchived,
+  archiving,
 }: {
   item: AdminMenuItem;
   thumb: string | null;
@@ -103,6 +117,10 @@ function SortableRow({
   draggable: boolean;
   selected: boolean;
   onToggleSelect: (id: number) => void;
+  /** Arxiv görünüşü: qiymət/redaktə bağlı, "Bərpa et" düyməsi. */
+  archived: boolean;
+  onSetArchived: (ids: number[], archived: boolean) => void;
+  archiving: boolean;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: item.id, disabled: !draggable });
@@ -163,7 +181,12 @@ function SortableRow({
       </TableCell>
       <TableCell className="font-medium">{item.azName}</TableCell>
       <TableCell>
-        {editingPrice ? (
+        {archived ? (
+          <span className="px-1 text-stone-500">
+            {item.currencySign}
+            {item.price}
+          </span>
+        ) : editingPrice ? (
           <div
             className="flex items-center gap-1"
             onPointerDown={(e) => e.stopPropagation()}
@@ -231,15 +254,42 @@ function SortableRow({
       </TableCell>
       <TableCell className="text-right">
         <div className="flex justify-end gap-1">
-          <Button variant="ghost" size="sm" asChild title="Yenilə">
-            <Link href={`/admin/menu/items/${item.id}`}>
-              <FiEdit2 className="text-stone-600" />
-            </Link>
-          </Button>
+          {archived ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={archiving}
+              onClick={() => onSetArchived([item.id], false)}
+              title="Bərpa et"
+              aria-label="Bərpa et"
+            >
+              <FiRotateCcw className="text-emerald-600" />
+            </Button>
+          ) : (
+            <>
+              <Button variant="ghost" size="sm" asChild title="Yenilə">
+                <Link href={`/admin/menu/items/${item.id}`}>
+                  <FiEdit2 className="text-stone-600" />
+                </Link>
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={archiving}
+                onClick={() => onSetArchived([item.id], true)}
+                title="Arxivə göndər"
+                aria-label="Arxivə göndər"
+              >
+                <FiArchive className="text-stone-600" />
+              </Button>
+            </>
+          )}
           <Button
             variant="ghost"
             size="sm"
             onClick={() => onDelete(item.id)}
+            title="Sil"
+            aria-label="Sil"
           >
             <FiTrash2 className="text-red-500" />
           </Button>
@@ -254,7 +304,19 @@ const CATEGORY_FILTER_KEY = "admin.itemCategoryFilter";
 export default function MenuItemsPage() {
   const { data: session } = useSession();
   // Tenant claim olmayan (superadmin) hesabda parametrsiz sorğular 400 qaytarır.
-  const { data: menuItems, isLoading } = useMenuItems(session?.tenantId || undefined);
+  const { data: activeItems, isLoading: activeLoading } = useMenuItems(
+    session?.tenantId || undefined
+  );
+  // Görünüş: aktiv menyu və ya arxiv. Arxiv yalnız açılanda yüklənir.
+  const [view, setView] = useState<"active" | "archive">("active");
+  const isArchive = view === "archive";
+  const { data: archivedItems, isLoading: archiveLoading } = useArchivedMenuItems(
+    session?.tenantId || undefined,
+    isArchive
+  );
+  const menuItems = isArchive ? archivedItems : activeItems;
+  const isLoading = isArchive ? archiveLoading : activeLoading;
+  const archiveMutation = useSetMenuItemsArchived();
   const { data: categories } = useCategories(session?.tenantId || undefined);
   const deleteMutation = useDeleteMenuItem();
   const reorderMutation = useReorderMenuItems();
@@ -353,7 +415,7 @@ export default function MenuItemsPage() {
     () =>
       (menuItems ?? [])
         .filter((item) =>
-          tenantCategoryIds.size === 0
+          isArchive || tenantCategoryIds.size === 0
             ? true
             : tenantCategoryIds.has(item.menuCategoryId)
         )
@@ -370,7 +432,7 @@ export default function MenuItemsPage() {
           if (selName == null) return item.menuCategoryId === Number(categoryFilter);
           return catNameById.get(item.menuCategoryId) === selName;
         }),
-    [menuItems, tenantCategoryIds, scope, search, categoryFilter, catNameById]
+    [menuItems, tenantCategoryIds, scope, search, categoryFilter, catNameById, isArchive]
   );
 
   useEffect(() => {
@@ -383,7 +445,10 @@ export default function MenuItemsPage() {
   const pageCount = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
   useEffect(() => {
     setPage(1); // filtr/axtarış dəyişəndə birinci səhifəyə qayıt
-  }, [search, scope, categoryFilter]);
+  }, [search, scope, categoryFilter, view]);
+  useEffect(() => {
+    setSelectedIds(new Set()); // seçim görünüşlər arasında daşınmır
+  }, [view]);
   useEffect(() => {
     if (page > pageCount) setPage(pageCount);
   }, [page, pageCount]);
@@ -394,7 +459,7 @@ export default function MenuItemsPage() {
 
   // Drag yalnız tək kateqoriya VƏ tək filial scope seçildikdə aktiv (qarışıq
   // kateqoriya/filial üzrə cross-reorder backend tərəfindən qadağandır).
-  const dragEnabled = categoryFilter !== "all" && scope !== "all";
+  const dragEnabled = !isArchive && categoryFilter !== "all" && scope !== "all";
   const activeCategoryId = dragEnabled ? Number(categoryFilter) : null;
 
   const getCategoryName = (categoryId: number) => {
@@ -412,6 +477,25 @@ export default function MenuItemsPage() {
       setDeleteId(null);
     } catch {
       toast.error("Xəta baş verdi");
+    }
+  };
+
+  const handleSetArchived = async (ids: number[], archived: boolean) => {
+    if (ids.length === 0) return;
+    try {
+      const message = await archiveMutation.mutateAsync({ tenantId, ids, archived });
+      toast.success(
+        message || (archived ? "Arxivə göndərildi" : "Bərpa olundu")
+      );
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        ids.forEach((id) => next.delete(id));
+        return next;
+      });
+    } catch (err) {
+      const serverMessage = (err as { response?: { data?: { message?: string } } })
+        ?.response?.data?.message;
+      toast.error(serverMessage || "Xəta baş verdi");
     }
   };
 
@@ -464,7 +548,7 @@ export default function MenuItemsPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold text-stone-900">Menyu itemləri</h1>
-        <Button asChild>
+        <Button asChild className={isArchive ? "hidden" : undefined}>
           <Link href="/admin/menu/items/new">
             <FiPlus className="mr-2" />
             Yeni item
@@ -472,13 +556,57 @@ export default function MenuItemsPage() {
         </Button>
       </div>
 
+      <div className="inline-flex rounded-lg border border-stone-200 p-0.5">
+        {(
+          [
+            ["active", "Aktiv"],
+            ["archive", "Arxiv"],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setView(key)}
+            aria-pressed={view === key}
+            className={`rounded-md px-4 py-1.5 text-sm font-medium transition-colors ${
+              view === key
+                ? "bg-stone-900 text-white"
+                : "text-stone-600 hover:bg-stone-100"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {isArchive && (
+        <p className="text-sm text-stone-500">
+          Arxivdəki itemlər menyuda görünmür. İstədiyiniz vaxt bərpa edə bilərsiniz.
+        </p>
+      )}
+
       {selectedIds.size > 0 && (
-        <div className="flex items-center gap-3 rounded-lg border border-stone-200 bg-stone-50 px-4 py-2">
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-stone-200 bg-stone-50 px-4 py-2">
           <span className="text-sm font-medium text-stone-700">
             {selectedIds.size} seçildi
           </span>
-          <Button size="sm" onClick={() => setBulkOpen(true)}>
-            Toplu redaktə
+          {!isArchive && (
+            <Button size="sm" onClick={() => setBulkOpen(true)}>
+              Toplu redaktə
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={archiveMutation.isPending}
+            onClick={() => handleSetArchived([...selectedIds], !isArchive)}
+          >
+            {isArchive ? (
+              <FiRotateCcw className="mr-2" />
+            ) : (
+              <FiArchive className="mr-2" />
+            )}
+            {isArchive ? "Bərpa et" : "Arxivə göndər"}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>
             Təmizlə
@@ -489,7 +617,7 @@ export default function MenuItemsPage() {
       <BulkEditItemsDialog
         open={bulkOpen}
         onOpenChange={setBulkOpen}
-        items={(menuItems ?? []).filter((i) => selectedIds.has(i.id))}
+        items={(activeItems ?? []).filter((i) => selectedIds.has(i.id))}
         categories={scopedCategories}
         onSuccess={() => setSelectedIds(new Set())}
       />
@@ -520,7 +648,7 @@ export default function MenuItemsPage() {
             ))}
           </SelectContent>
         </Select>
-        {!dragEnabled && (
+        {!dragEnabled && !isArchive && (
           <p className="self-center text-xs text-stone-500">
             Sıralamaq üçün bir kateqoriya seç
           </p>
@@ -565,8 +693,8 @@ export default function MenuItemsPage() {
             <TableBody>
               {items.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center text-stone-500">
-                    Item tapılmadı
+                  <TableCell colSpan={8} className="text-center text-stone-500">
+                    {isArchive ? "Arxiv boşdur" : "Item tapılmadı"}
                   </TableCell>
                 </TableRow>
               ) : (
@@ -596,6 +724,9 @@ export default function MenuItemsPage() {
                           draggable={dragEnabled}
                           selected={selectedIds.has(item.id)}
                           onToggleSelect={toggleSelect}
+                          archived={isArchive}
+                          onSetArchived={handleSetArchived}
+                          archiving={archiveMutation.isPending}
                         />
                       );
                     })}
@@ -635,7 +766,11 @@ export default function MenuItemsPage() {
         open={deleteId !== null}
         onOpenChange={(open) => !open && setDeleteId(null)}
         title="Menyu itemini sil"
-        description="Bu itemi silmək istədiyinizə əminsiniz?"
+        description={
+          isArchive
+            ? "Bu item arxivdən silinəcək və paneldən bərpa etmək mümkün olmayacaq."
+            : "Silinən itemi paneldən bərpa etmək mümkün deyil. Müvəqqəti gizlətmək üçün arxivə göndərin."
+        }
         onConfirm={handleDelete}
         loading={deleteMutation.isPending}
       />

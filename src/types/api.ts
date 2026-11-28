@@ -317,6 +317,8 @@ export interface AdminMenuItem {
   sortOrder: number;
   branchId?: number | null;
   branchName?: string | null;
+  /** Arxivləşdirilmə vaxtı — yalnız arxiv siyahısında dolu gəlir. */
+  archivedAt?: string | null;
 }
 
 export interface CreateMenuItemRequest {

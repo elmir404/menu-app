@@ -248,6 +248,39 @@ export async function deleteMenuItem(
   await authApi.delete(`/api/MenuItem/Delete/${id}`, authHeaders(token));
 }
 
+export async function getArchivedMenuItems(
+  token: string,
+  tenantId?: number
+): Promise<AdminMenuItem[]> {
+  const qs = tenantId ? `?tenantId=${tenantId}` : "";
+  const { data } = await authApi.get<ApiResponse<AdminMenuItem[]>>(
+    `/api/MenuItem/ListArchived${qs}`,
+    authHeaders(token)
+  );
+  return unwrap(data);
+}
+
+export interface SetMenuItemsArchivedRequest {
+  tenantId: number;
+  ids: number[];
+  /** true = arxivə göndər, false = arxivdən qaytar */
+  archived: boolean;
+}
+
+/** Serverin mesajını qaytarır (məs. "3 item bərpa olundu; 1 itemin kateqoriyası silinib…"). */
+export async function setMenuItemsArchived(
+  token: string,
+  body: SetMenuItemsArchivedRequest
+): Promise<string> {
+  const { data } = await authApi.post<ApiResponse<number[]>>(
+    "/api/MenuItem/SetArchived",
+    body,
+    authHeaders(token)
+  );
+  unwrap(data);
+  return data.message ?? "";
+}
+
 // ─── WiFi ────────────────────────────────────────────────────────────────────
 
 export async function getWifiByTenant(
