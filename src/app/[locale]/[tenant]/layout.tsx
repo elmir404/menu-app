@@ -4,6 +4,7 @@ import { getDictionary } from "@/i18n/get-dictionary";
 import { fetchTenantConfig } from "@/lib/tenant";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
 import { TenantProvider } from "@/components/providers/TenantProvider";
+import { FestiveEffects } from "@/components/festive/FestiveEffects";
 
 export default async function TenantLayout({
   children,
@@ -40,6 +41,7 @@ export default async function TenantLayout({
     <LocaleProvider locale={locale as Locale} dictionary={dictionary}>
       <TenantProvider tenant={tenantConfig}>
         <div style={brandingVars as React.CSSProperties}>{children}</div>
+        <FestiveEffects />
       </TenantProvider>
     </LocaleProvider>
   );

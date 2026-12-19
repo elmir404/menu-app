@@ -13,6 +13,17 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ImageUpload } from "@/components/admin/ImageUpload";
+import { getMediaUrl } from "@/lib/api/client";
+
+const MUSIC_MAX_BYTES = 10 * 1024 * 1024;
+const MUSIC_EXTENSIONS = [".mp3", ".m4a", ".ogg"];
+
+const FESTIVE_TOGGLES = [
+  { name: "festiveSnow", label: "Qar dənəcikləri" },
+  { name: "festiveBaubles", label: "Şar bəzəkləri (yuxarı künclər)" },
+  { name: "festivePlaque", label: "\"Yeni iliniz mübarək\" lövhəsi" },
+  { name: "festiveMusic", label: "Fon musiqisi" },
+] as const;
 
 const schema = z.object({
   primaryColor: z.string().min(1),
@@ -42,6 +53,10 @@ const schema = z.object({
     .regex(/^\d+$/, "Rəqəm daxil edin")
     .optional()
     .or(z.literal("")),
+  festiveSnow: z.boolean().optional(),
+  festiveBaubles: z.boolean().optional(),
+  festivePlaque: z.boolean().optional(),
+  festiveMusic: z.boolean().optional(),
 });
 
 type FormData = z.infer<typeof schema>;
@@ -52,6 +67,8 @@ export default function BrandingPage() {
   const { data: existingBranding } = useBranding();
   const [logoFiles, setLogoFiles] = useState<File[]>([]);
   const [bgFiles, setBgFiles] = useState<File[]>([]);
+  const [musicFile, setMusicFile] = useState<File | null>(null);
+  const [removeMusic, setRemoveMusic] = useState(false);
 
   const {
     register,
@@ -96,7 +113,13 @@ export default function BrandingPage() {
         existingBranding.announcementFontSize != null
           ? String(existingBranding.announcementFontSize)
           : "",
+      festiveSnow: existingBranding.festiveSnow ?? false,
+      festiveBaubles: existingBranding.festiveBaubles ?? false,
+      festivePlaque: existingBranding.festivePlaque ?? false,
+      festiveMusic: existingBranding.festiveMusic ?? false,
     });
+    setMusicFile(null);
+    setRemoveMusic(false);
   }, [existingBranding, reset]);
 
   const onSubmit = async (formData: FormData) => {
@@ -133,6 +156,17 @@ export default function BrandingPage() {
     fd.append("announcementRu", formData.announcementRu ?? "");
     fd.append("announcementFontSize", formData.announcementFontSize || "0");
 
+    fd.append("updateFestive", "true");
+    fd.append("festiveSnow", String(!!formData.festiveSnow));
+    fd.append("festiveBaubles", String(!!formData.festiveBaubles));
+    fd.append("festivePlaque", String(!!formData.festivePlaque));
+    fd.append("festiveMusic", String(!!formData.festiveMusic));
+    if (musicFile) {
+      fd.append("festiveMusicFile", musicFile);
+    } else if (removeMusic) {
+      fd.append("removeFestiveMusic", "true");
+    }
+
     if (logoFiles[0]) {
       fd.append("logoFile", logoFiles[0]);
     } else if (formData.logoUrl) {
@@ -152,6 +186,29 @@ export default function BrandingPage() {
       toast.error("Xəta baş verdi");
     }
   };
+
+  const onMusicPicked = (file: File | null) => {
+    if (!file) {
+      setMusicFile(null);
+      return;
+    }
+    const name = file.name.toLowerCase();
+    if (!MUSIC_EXTENSIONS.some((ext) => name.endsWith(ext))) {
+      toast.error("Yalnız .mp3, .m4a və ya .ogg faylı yükləyin");
+      return;
+    }
+    if (file.size > MUSIC_MAX_BYTES) {
+      toast.error("Musiqi faylı 10 MB-dan böyük ola bilməz");
+      return;
+    }
+    setMusicFile(file);
+    setRemoveMusic(false);
+  };
+
+  const savedMusicUrl =
+    !removeMusic && existingBranding?.festiveMusicUrl
+      ? getMediaUrl(existingBranding.festiveMusicUrl)
+      : "";
 
   return (
     <div className="space-y-6">
@@ -350,6 +407,77 @@ export default function BrandingPage() {
             <p className="text-xs text-stone-500">
               Bütün menyu üçün ümumi elan (10–40 px, boş = standart). Filialın öz elanı varsa
               həmin filialda o göstərilir.
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Bayram effektləri</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2">
+              {FESTIVE_TOGGLES.map((t) => (
+                <label
+                  key={t.name}
+                  className="flex cursor-pointer items-center gap-3 rounded-md border border-input px-3 py-2 text-sm"
+                >
+                  <input
+                    type="checkbox"
+                    {...register(t.name)}
+                    className="h-4 w-4 cursor-pointer accent-stone-900"
+                  />
+                  {t.label}
+                </label>
+              ))}
+            </div>
+
+            <div className="space-y-2">
+              <Label>Musiqi faylı (.mp3, .m4a, .ogg — maks. 10 MB)</Label>
+              <Input
+                key={musicFile ? "picked" : "empty"}
+                type="file"
+                accept=".mp3,.m4a,.ogg,audio/mpeg,audio/mp4,audio/ogg"
+                onChange={(e) => onMusicPicked(e.target.files?.[0] ?? null)}
+              />
+              {musicFile ? (
+                <div className="flex items-center gap-3 text-xs text-stone-600">
+                  <span className="truncate">Yeni fayl: {musicFile.name}</span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setMusicFile(null)}
+                  >
+                    Ləğv et
+                  </Button>
+                </div>
+              ) : savedMusicUrl ? (
+                <div className="flex flex-wrap items-center gap-3">
+                  <audio controls preload="none" src={savedMusicUrl} className="h-10" />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setRemoveMusic(true)}
+                  >
+                    Sil
+                  </Button>
+                </div>
+              ) : (
+                <p className="text-xs text-stone-500">
+                  {removeMusic
+                    ? "Musiqi faylı \"Saxla\" basanda silinəcək."
+                    : "Musiqi faylı yüklənməyib."}
+                </p>
+              )}
+            </div>
+
+            <p className="text-xs text-stone-500">
+              Effektlər bütün filialların public menyusunda görünür; dəyişiklik ~1 dəqiqəyə
+              yayılır. Brauzerlər səsi avtomatik başlatmağa icazə vermir — musiqi müştərinin
+              səhifədəki ilk toxunuşunda başlayır və səs düyməsi ilə söndürülə bilir. Sakit,
+              fon üçün uyğun trek yükləyin.
             </p>
           </CardContent>
         </Card>

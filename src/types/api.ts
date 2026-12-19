@@ -33,6 +33,12 @@ export interface Branding {
   announcementEn?: string | null;
   announcementRu?: string | null;
   announcementFontSize?: number | null;
+  // Bayram effektləri (public menyu)
+  festiveSnow?: boolean;
+  festiveBaubles?: boolean;
+  festivePlaque?: boolean;
+  festiveMusic?: boolean;
+  festiveMusicUrl?: string | null;
 }
 
 // ─── WiFi Info ───────────────────────────────────────────────────────────────
