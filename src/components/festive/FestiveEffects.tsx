@@ -7,9 +7,8 @@ import { AmbientSound } from "./AmbientSound";
 import { FestiveBaubles, FestivePlaque } from "./FestiveDecor";
 import { FestiveSnow } from "./FestiveSnow";
 
-// Restoran öz musiqisini yükləməyibsə çalınan ümumi trek.
-// Fayl public/audio/ altına qoyulanda bura yolunu yazın (məs. "/audio/festive-default.mp3").
-const DEFAULT_MUSIC_URL: string | null = null;
+// Restoran öz musiqisini yükləməyibsə çalınan ümumi trek (public/audio).
+const DEFAULT_MUSIC_URL: string | null = "/audio/festive-default.mp3";
 
 /** Tenant branding-də açılmış bayram effektləri (qar, şarlar, lövhə, musiqi). */
 export function FestiveEffects() {
