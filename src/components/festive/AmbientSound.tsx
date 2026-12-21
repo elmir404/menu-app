@@ -38,6 +38,8 @@ export function AmbientSound({ src, locale }: { src: string; locale: string }) {
   const [playing, setPlaying] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const wantedRef = useRef(false);
+  const playingRef = useRef(false);
+  const attemptRef = useRef(0);
   const fadeRef = useRef<number>(0);
 
   // iOS Safari audio.volume-u nəzərə almır — orada fade sadəcə təsirsizdir.
@@ -68,20 +70,33 @@ export function AmbientSound({ src, locale }: { src: string; locale: string }) {
       audioRef.current = audio;
     }
     wantedRef.current = true;
+    // Hər cəhdin öz nömrəsi var: mobil toxunuşda pointerdown (icazəsiz, rədd olunur)
+    // və touchend/click (icazəli) ardıcıl gəlir. Gec rədd olunan köhnə cəhd
+    // sonrakı uğurlu cəhdin vəziyyətini sıfırlamamalıdır.
+    const attempt = ++attemptRef.current;
     try {
       await audio.play();
+      if (!wantedRef.current) {
+        // Bu arada istifadəçi söndürüb.
+        audio.pause();
+        return false;
+      }
+      playingRef.current = true;
       fadeTo(TARGET_VOLUME, 2.5);
       setPlaying(true);
       return true;
     } catch {
-      wantedRef.current = false;
-      setPlaying(false);
+      if (attempt === attemptRef.current && !playingRef.current) {
+        wantedRef.current = false;
+        setPlaying(false);
+      }
       return false;
     }
   }, [src, fadeTo]);
 
   const stop = useCallback(() => {
     wantedRef.current = false;
+    playingRef.current = false;
     setPlaying(false);
     fadeTo(0, 0.6, () => {
       if (!wantedRef.current) audioRef.current?.pause();
@@ -93,13 +108,17 @@ export function AmbientSound({ src, locale }: { src: string; locale: string }) {
     if (readPref() === "off") return;
     const detach = () =>
       START_EVENTS.forEach((e) => window.removeEventListener(e, onGesture, true));
-    const onGesture = async () => {
-      if (wantedRef.current || readPref() === "off") {
+    const onGesture = () => {
+      if (playingRef.current || readPref() === "off") {
         detach();
         return;
       }
-      // Bəzi brauzerlər pointerdown-u aktivasiya saymır — uğur alana qədər dinləyirik.
-      if (await start()) detach();
+      // play() hadisənin içində sinxron çağırılmalıdır ki, brauzer onu toxunuşa bağlasın.
+      // Mobil brauzerlər touch pointerdown-u icazə saymır — uğur alana qədər hər
+      // hadisədə yenidən cəhd edirik (əvvəlki cəhd hələ bitməsə belə).
+      void start().then((ok) => {
+        if (ok) detach();
+      });
     };
     START_EVENTS.forEach((e) =>
       window.addEventListener(e, onGesture, { capture: true, passive: true })
